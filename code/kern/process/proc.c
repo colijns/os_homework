@@ -78,21 +78,35 @@ struct proc_struct *current = NULL;
 
 static int nr_process = 0;
 
+extern char bootstack[];
+
 void kernel_thread_entry(void);
 void forkrets(struct trapframe *tf);
 void switch_to(struct context *from, struct context *to);
 
-//lab4 请补充你在lab4中的代码
-
+//lab4: migrate the PCB baseline. New Lab5 fields start clear.
+static struct proc_struct *alloc_proc(void)
+{
+    struct proc_struct *proc = kmalloc(sizeof(*proc));
+    if (proc != NULL)
+    {
+        memset(proc, 0, sizeof(*proc));
+        proc->state = PROC_UNINIT;
+        proc->pid = -1;
+        proc->pgdir = boot_pgdir_pa;
+        list_init(&proc->list_link);
+        list_init(&proc->hash_link);
+    }
+    return proc;
+}
 //lab5 function2 YOUR CODE update alloc_proc
-
 
 // set_proc_name - set the name of proc
 char *
 set_proc_name(struct proc_struct *proc, const char *name)
 {
     memset(proc->name, 0, sizeof(proc->name));
-    return memcpy(proc->name, name, PROC_NAME_LEN);
+    return memcpy(proc->name, name, strnlen(name, PROC_NAME_LEN));
 }
 
 // get_proc_name - get the name of proc
@@ -229,7 +243,17 @@ find_proc(int pid)
 }
 
 //lab5 function2 YOUR CODE update kernel_thread
-
+// Lab4 kernel thread path, used while the first user process is integrated.
+int kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags)
+{
+    struct trapframe tf;
+    memset(&tf, 0, sizeof(tf));
+    tf.gpr.s0 = (uintptr_t)fn;
+    tf.gpr.s1 = (uintptr_t)arg;
+    tf.status = (read_csr(sstatus) | SSTATUS_SPP | SSTATUS_SPIE) & ~SSTATUS_SIE;
+    tf.epc = (uintptr_t)kernel_thread_entry;
+    return do_fork(clone_flags | CLONE_VM, 0, &tf);
+}
 
 // setup_kstack - alloc pages with size KSTACKPAGE as process kernel stack
 static int
@@ -275,17 +299,94 @@ put_pgdir(struct mm_struct *mm)
 }
 
 //lab5 function3 YOUR CODE update copy_mm
+static int copy_mm(uint32_t clone_flags, struct proc_struct *proc)
+{
+    // Lab4 kernel threads use the boot page table.
+    // User address-space creation is implemented with the Lab5 fork changes.
+    return current->mm == NULL ? 0 : -E_UNIMP;
+}
 
-
+static void copy_thread(struct proc_struct *proc, uintptr_t stack,
+                        struct trapframe *tf)
+{
+    proc->tf = (struct trapframe *)(proc->kstack + KSTACKSIZE - sizeof(*tf));
+    *proc->tf = *tf;
+    proc->tf->gpr.a0 = 0;
+    proc->tf->gpr.sp = stack == 0 ? (uintptr_t)proc->tf : stack;
+    proc->context.ra = (uintptr_t)forkret;
+    proc->context.sp = (uintptr_t)proc->tf;
+}
 
 //lab5 function2 YOUR CODE
-
+int do_execve(const char *name, size_t len, unsigned char *binary, size_t size)
+{
+    return -E_UNIMP;
+}
 
 //lab5 function3 YOUR CODE
+int do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
+{
+    if (nr_process >= MAX_PROCESS)
+    {
+        return -E_NO_FREE_PROC;
+    }
+    struct proc_struct *proc = alloc_proc();
+    if (proc == NULL)
+    {
+        return -E_NO_MEM;
+    }
+    proc->parent = current;
 
+    int ret = setup_kstack(proc);
+    if (ret != 0)
+    {
+        goto free_proc;
+    }
+    ret = copy_mm(clone_flags, proc);
+    if (ret != 0)
+    {
+        goto free_stack;
+    }
+
+    copy_thread(proc, stack, tf);
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    proc->pid = get_pid();
+    hash_proc(proc);
+    set_links(proc);
+    local_intr_restore(intr_flag);
+
+    wakeup_proc(proc);
+    return proc->pid;
+
+free_stack:
+    put_kstack(proc);
+free_proc:
+    kfree(proc);
+    return ret;
+}
 
 //lab5 function4 YOUR CODE
+int do_exit(int error_code)
+{
+    panic("do_exit is pending Lab5 function4");
+}
 
+int do_yield(void)
+{
+    return -E_UNIMP;
+}
+
+int do_kill(int pid)
+{
+    return -E_UNIMP;
+}
+
+//lab5 function2 YOUR CODE update do_wait
+int do_wait(int pid, int *code_store)
+{
+    return -E_UNIMP;
+}
 
 #define __KERNEL_EXECVE(name, binary, size) ({           \
     cprintf("kernel_execve: pid = %d, name = \"%s\".\n", \
@@ -309,6 +410,74 @@ put_pgdir(struct mm_struct *mm)
 
 
 //lab5 function2 YOUR CODE
+static int init_main(void *arg)
+{
+    cprintf("this initproc, pid = %d, name = \"%s\"\n", current->pid, get_proc_name(current));
+    cprintf("To U: \"%s\".\n", (const char *)arg);
 
+    // Keep servicing interrupts until the Lab5 user-process path is installed.
+    for (;;)
+    {
+        asm volatile("wfi");
+    }
+    __builtin_unreachable();
+}
 
+//lab4: initialize the bootstrap thread and start the first kernel thread.
+void proc_init(void)
+{
+    list_init(&proc_list);
+    for (size_t i = 0; i < HASH_LIST_SIZE; i++)
+    {
+        list_init(&hash_list[i]);
+    }
 
+    idleproc = alloc_proc();
+    if (idleproc == NULL)
+    {
+        panic("cannot alloc idleproc");
+    }
+
+    idleproc->pid = 0;
+    idleproc->state = PROC_RUNNABLE;
+    idleproc->kstack = (uintptr_t)bootstack;
+    idleproc->need_resched = 1;
+    set_proc_name(idleproc, "idle");
+    nr_process++;
+    current = idleproc;
+
+    int pid = kernel_thread(init_main, "Hello world!!", 0);
+    if (pid <= 0)
+    {
+        panic("cannot start init_main: %e", pid);
+    }
+    initproc = find_proc(pid);
+    assert(initproc != NULL && initproc->pid == 1);
+    set_proc_name(initproc, "init");
+}
+
+void proc_run(struct proc_struct *proc)
+{
+    if (proc != current)
+    {
+        bool intr_flag;
+        local_intr_save(intr_flag);
+        struct proc_struct *prev = current;
+        current = proc;
+        lsatp(proc->pgdir);
+        flush_tlb();
+        switch_to(&prev->context, &proc->context);
+        local_intr_restore(intr_flag);
+    }
+}
+
+void cpu_idle(void)
+{
+    for (;;)
+    {
+        if (current->need_resched)
+        {
+            schedule();
+        }
+    }
+}

@@ -93,12 +93,41 @@ void print_regs(struct pushregs *gpr)
     cprintf("  t6       0x%08x\n", gpr->t6);
 }
 
-extern struct mm_struct *check_mm_struct;
+//lab3: restore the supervisor timer interrupt path.
+static void interrupt_handler(struct trapframe *tf)
+{
+    uintptr_t cause = (tf->cause << 1) >> 1;
+    if (cause == IRQ_S_TIMER)
+    {
+        clock_set_next_event();
+        if (++ticks % TICK_NUM == 0)
+        {
+            print_ticks();
+        }
+        return;
+    }
+    print_trapframe(tf);
+    panic("unexpected interrupt %lu", cause);
+}
 
-//lab3 请补充你在lab3中的代码
+//lab5 function1 2411795 update exception_handler
+static void exception_handler(struct trapframe *tf)
+{
+    if (tf->cause == CAUSE_USER_ECALL && current != NULL)
+    {
+        // ecall has no compressed encoding.
+        tf->epc += 4;
+        syscall();
+        return;
+    }
 
-//lab5 function1 YOUR CODE update exception_handler
-
+    print_trapframe(tf);
+    if (!trap_in_kernel(tf) && current != NULL)
+    {
+        do_exit(-E_KILLED);
+    }
+    panic("unhandled trap cause %lu", tf->cause);
+}
 
 static inline void trap_dispatch(struct trapframe *tf)
 {
@@ -117,7 +146,7 @@ static inline void trap_dispatch(struct trapframe *tf)
 /* *
  * trap - handles or dispatches an exception/interrupt. if and when trap() returns,
  * the code in kern/trap/trapentry.S restores the old CPU state saved in the
- * trapframe and then uses the iret instruction to return from the exception.
+ * trapframe and then uses the sret instruction to return from the exception.
  * */
 void trap(struct trapframe *tf)
 {

@@ -67,14 +67,67 @@ _save_context:
 
     .macro RESTORE_ALL
 
-    #lab3：填写你在lab3中实现的代码，并进行修改补充
+    LOCAL _restore_scratch
+    LOCAL _restore_status
+
+    #lab3: restore the saved frame, with a kernel stack for U-mode return.
+    #lab5 function1 2411795
+    LOAD s1, 32*REGBYTES(sp)
+    LOAD s2, 33*REGBYTES(sp)
+    andi s0, s1, SSTATUS_SPP
+    bnez s0, _restore_scratch
+    addi s0, sp, 36 * REGBYTES
+    csrw sscratch, s0
+    j _restore_status
+_restore_scratch:
+    csrw sscratch, zero
+_restore_status:
+    # Leave interrupts disabled until sret restores SIE from SPIE.
+    andi s1, s1, ~SSTATUS_SIE
+    csrw sstatus, s1
+    csrw sepc, s2
+
+    # Restore sp last so it can address every slot in the frame.
+    LOAD x1, 1*REGBYTES(sp)
+    LOAD x3, 3*REGBYTES(sp)
+    LOAD x4, 4*REGBYTES(sp)
+    LOAD x5, 5*REGBYTES(sp)
+    LOAD x6, 6*REGBYTES(sp)
+    LOAD x7, 7*REGBYTES(sp)
+    LOAD x8, 8*REGBYTES(sp)
+    LOAD x9, 9*REGBYTES(sp)
+    LOAD x10, 10*REGBYTES(sp)
+    LOAD x11, 11*REGBYTES(sp)
+    LOAD x12, 12*REGBYTES(sp)
+    LOAD x13, 13*REGBYTES(sp)
+    LOAD x14, 14*REGBYTES(sp)
+    LOAD x15, 15*REGBYTES(sp)
+    LOAD x16, 16*REGBYTES(sp)
+    LOAD x17, 17*REGBYTES(sp)
+    LOAD x18, 18*REGBYTES(sp)
+    LOAD x19, 19*REGBYTES(sp)
+    LOAD x20, 20*REGBYTES(sp)
+    LOAD x21, 21*REGBYTES(sp)
+    LOAD x22, 22*REGBYTES(sp)
+    LOAD x23, 23*REGBYTES(sp)
+    LOAD x24, 24*REGBYTES(sp)
+    LOAD x25, 25*REGBYTES(sp)
+    LOAD x26, 26*REGBYTES(sp)
+    LOAD x27, 27*REGBYTES(sp)
+    LOAD x28, 28*REGBYTES(sp)
+    LOAD x29, 29*REGBYTES(sp)
+    LOAD x30, 30*REGBYTES(sp)
+    LOAD x31, 31*REGBYTES(sp)
+    LOAD sp, 2*REGBYTES(sp)
     .endm
 
     .globl __alltraps
 __alltraps:
     SAVE_ALL
 
-    #lab3:填写你在lab3中实现的代码
+    #lab3: pass the saved trapframe to the C handler.
+    move a0, sp
+    jal trap
     # sp should be the same as before "jal trap"
 
     .globl __trapret
@@ -82,7 +135,7 @@ __trapret:
     RESTORE_ALL
     # return from supervisor call
     sret
- 
+
     .globl forkrets
 forkrets:
     # set stack to this new process's trapframe

@@ -5,6 +5,132 @@
 
 //lab2 请补充你在lab2中的代码
 
+free_area_t free_area;
+
+#define free_list (free_area.free_list)
+#define nr_free (free_area.nr_free)
+
+static void best_fit_init(void)
+{
+    list_init(&free_list);
+    nr_free = 0;
+}
+
+// Keep free blocks ordered by address so adjacent blocks can be coalesced.
+static void insert_free_block(struct Page *base)
+{
+    list_entry_t *le = list_next(&free_list);
+    while (le != &free_list && le2page(le, page_link) < base)
+    {
+        le = list_next(le);
+    }
+    list_add_before(le, &base->page_link);
+}
+
+static void best_fit_init_memmap(struct Page *base, size_t n)
+{
+    assert(n > 0);
+    for (struct Page *page = base; page < base + n; page++)
+    {
+        assert(PageReserved(page));
+        page->flags = page->property = 0;
+        set_page_ref(page, 0);
+    }
+    base->property = n;
+    SetPageProperty(base);
+    insert_free_block(base);
+    nr_free += n;
+}
+
+static struct Page *best_fit_alloc_pages(size_t n)
+{
+    assert(n > 0);
+    if (n > nr_free)
+    {
+        return NULL;
+    }
+
+    struct Page *best = NULL;
+    list_entry_t *le = &free_list;
+    while ((le = list_next(le)) != &free_list)
+    {
+        struct Page *page = le2page(le, page_link);
+        if (page->property >= n && (best == NULL || page->property < best->property))
+        {
+            best = page;
+            if (best->property == n)
+            {
+                break;
+            }
+        }
+    }
+    if (best == NULL)
+    {
+        return NULL;
+    }
+
+    list_entry_t *prev = list_prev(&best->page_link);
+    list_del(&best->page_link);
+    if (best->property > n)
+    {
+        struct Page *rest = best + n;
+        rest->property = best->property - n;
+        SetPageProperty(rest);
+        list_add_after(prev, &rest->page_link);
+    }
+    best->property = 0;
+    ClearPageProperty(best);
+    nr_free -= n;
+    return best;
+}
+
+static void best_fit_free_pages(struct Page *base, size_t n)
+{
+    assert(n > 0);
+    for (struct Page *page = base; page < base + n; page++)
+    {
+        assert(!PageReserved(page) && !PageProperty(page));
+        page->flags = page->property = 0;
+        set_page_ref(page, 0);
+    }
+
+    base->property = n;
+    SetPageProperty(base);
+    insert_free_block(base);
+    nr_free += n;
+
+    list_entry_t *le = list_prev(&base->page_link);
+    if (le != &free_list)
+    {
+        struct Page *prev = le2page(le, page_link);
+        if (prev + prev->property == base)
+        {
+            prev->property += base->property;
+            ClearPageProperty(base);
+            list_del(&base->page_link);
+            base = prev;
+        }
+    }
+
+    le = list_next(&base->page_link);
+    if (le != &free_list)
+    {
+        struct Page *next = le2page(le, page_link);
+        if (base + base->property == next)
+        {
+            base->property += next->property;
+            ClearPageProperty(next);
+            list_del(&next->page_link);
+        }
+    }
+}
+
+static size_t best_fit_nr_free_pages(void)
+{
+    return nr_free;
+}
+
+
 static void
 basic_check(void)
 {
@@ -125,3 +251,12 @@ default_check(void)
     assert(total == 0);
 }
 
+const struct pmm_manager default_pmm_manager = {
+    .name = "default_pmm_manager",
+    .init = best_fit_init,
+    .init_memmap = best_fit_init_memmap,
+    .alloc_pages = best_fit_alloc_pages,
+    .free_pages = best_fit_free_pages,
+    .nr_free_pages = best_fit_nr_free_pages,
+    .check = default_check,
+};
