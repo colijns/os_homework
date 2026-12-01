@@ -301,9 +301,50 @@ put_pgdir(struct mm_struct *mm)
 //lab5 function3 YOUR CODE update copy_mm
 static int copy_mm(uint32_t clone_flags, struct proc_struct *proc)
 {
-    // Lab4 kernel threads use the boot page table.
-    // User address-space creation is implemented with the Lab5 fork changes.
-    return current->mm == NULL ? 0 : -E_UNIMP;
+    struct mm_struct *oldmm = current->mm;
+    if (oldmm == NULL)
+    {
+        proc->mm = NULL;
+        proc->pgdir = boot_pgdir_pa;
+        return 0;
+    }
+
+    if (clone_flags & CLONE_VM)
+    {
+        proc->mm = oldmm;
+        mm_count_inc(oldmm);
+        proc->pgdir = current->pgdir;
+        return 0;
+    }
+
+    struct mm_struct *mm = mm_create();
+    if (mm == NULL)
+    {
+        return -E_NO_MEM;
+    }
+
+    int ret = setup_pgdir(mm);
+    if (ret != 0)
+    {
+        mm_destroy(mm);
+        return ret;
+    }
+
+    lock_mm(oldmm);
+    ret = dup_mmap(mm, oldmm);
+    unlock_mm(oldmm);
+    if (ret != 0)
+    {
+        exit_mmap(mm);
+        put_pgdir(mm);
+        mm_destroy(mm);
+        return ret;
+    }
+
+    set_mm_count(mm, 1);
+    proc->mm = mm;
+    proc->pgdir = PADDR(mm->pgdir);
+    return 0;
 }
 
 static void copy_thread(struct proc_struct *proc, uintptr_t stack,
@@ -317,10 +358,265 @@ static void copy_thread(struct proc_struct *proc, uintptr_t stack,
     proc->context.sp = (uintptr_t)proc->tf;
 }
 
+static bool
+vma_overlaps(struct mm_struct *mm, uintptr_t start, uintptr_t end)
+{
+    list_entry_t *list = &mm->mmap_list;
+    for (list_entry_t *le = list_next(list); le != list; le = list_next(le))
+    {
+        struct vma_struct *vma = le2vma(le, list_link);
+        if (start < vma->vm_end && vma->vm_start < end)
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void
+discard_mm(struct mm_struct *mm)
+{
+    exit_mmap(mm);
+    put_pgdir(mm);
+    mm_destroy(mm);
+}
+
+static int
+load_icode(unsigned char *binary, size_t size, struct mm_struct **mm_store,
+           struct trapframe *tf)
+{
+    if (size < sizeof(struct elfhdr))
+    {
+        return -E_INVAL_ELF;
+    }
+
+    struct elfhdr *elf = (struct elfhdr *)binary;
+    if (elf->e_magic != ELF_MAGIC ||
+        elf->e_phentsize != sizeof(struct proghdr) ||
+        elf->e_phoff > size ||
+        elf->e_phnum > (size - elf->e_phoff) / sizeof(struct proghdr))
+    {
+        return -E_INVAL_ELF;
+    }
+
+    struct mm_struct *mm = mm_create();
+    if (mm == NULL)
+    {
+        return -E_NO_MEM;
+    }
+    int ret = setup_pgdir(mm);
+    if (ret != 0)
+    {
+        mm_destroy(mm);
+        return ret;
+    }
+
+    struct proghdr *ph = (struct proghdr *)(binary + elf->e_phoff);
+    bool entry_valid = 0;
+    for (size_t i = 0; i < elf->e_phnum; i++, ph++)
+    {
+        if (ph->p_type != ELF_PT_LOAD || ph->p_memsz == 0)
+        {
+            continue;
+        }
+        if (ph->p_filesz > ph->p_memsz ||
+            ph->p_offset > size || ph->p_filesz > size - ph->p_offset ||
+            ph->p_va > (uintptr_t)-1 - ph->p_memsz)
+        {
+            ret = -E_INVAL_ELF;
+            goto failed;
+        }
+
+        uintptr_t seg_start = ph->p_va;
+        uintptr_t seg_end = seg_start + ph->p_memsz;
+        uintptr_t map_start = ROUNDDOWN(seg_start, PGSIZE);
+        uintptr_t map_end = ROUNDUP(seg_end, PGSIZE);
+        if (!USER_ACCESS(map_start, map_end) ||
+            vma_overlaps(mm, map_start, map_end))
+        {
+            ret = -E_INVAL_ELF;
+            goto failed;
+        }
+
+        uint32_t vm_flags = 0;
+        uint32_t perm = PTE_U;
+        if (ph->p_flags & ELF_PF_R)
+        {
+            vm_flags |= VM_READ;
+            perm |= PTE_R;
+        }
+        if (ph->p_flags & ELF_PF_W)
+        {
+            vm_flags |= VM_WRITE;
+            perm |= PTE_R | PTE_W;
+        }
+        if (ph->p_flags & ELF_PF_X)
+        {
+            vm_flags |= VM_EXEC;
+            perm |= PTE_X;
+        }
+        if (vm_flags == 0)
+        {
+            ret = -E_INVAL_ELF;
+            goto failed;
+        }
+
+        ret = mm_map(mm, seg_start, ph->p_memsz, vm_flags, NULL);
+        if (ret != 0)
+        {
+            goto failed;
+        }
+        for (uintptr_t va = map_start; va < map_end; va += PGSIZE)
+        {
+            struct Page *page = pgdir_alloc_page(mm->pgdir, va, perm);
+            if (page == NULL)
+            {
+                ret = -E_NO_MEM;
+                goto failed;
+            }
+            memset(page2kva(page), 0, PGSIZE);
+        }
+
+        uintptr_t va = seg_start;
+        size_t remain = ph->p_filesz;
+        unsigned char *src = binary + ph->p_offset;
+        while (remain != 0)
+        {
+            struct Page *page = get_page(mm->pgdir, va, NULL);
+            assert(page != NULL);
+            size_t offset = PGOFF(va);
+            size_t chunk = PGSIZE - offset;
+            if (chunk > remain)
+            {
+                chunk = remain;
+            }
+            memcpy((unsigned char *)page2kva(page) + offset, src, chunk);
+            va += chunk;
+            src += chunk;
+            remain -= chunk;
+        }
+
+        if ((ph->p_flags & ELF_PF_X) &&
+            elf->e_entry >= seg_start && elf->e_entry < seg_end)
+        {
+            entry_valid = 1;
+        }
+    }
+
+    if (!entry_valid || !USER_ACCESS(elf->e_entry, elf->e_entry + 1))
+    {
+        ret = -E_INVAL_ELF;
+        goto failed;
+    }
+
+    uintptr_t stack_start = USTACKTOP - USTACKSIZE;
+    if (vma_overlaps(mm, stack_start, USTACKTOP))
+    {
+        ret = -E_INVAL_ELF;
+        goto failed;
+    }
+    ret = mm_map(mm, stack_start, USTACKSIZE,
+                 VM_READ | VM_WRITE | VM_STACK, NULL);
+    if (ret != 0)
+    {
+        goto failed;
+    }
+    for (uintptr_t va = stack_start; va < USTACKTOP; va += PGSIZE)
+    {
+        struct Page *page = pgdir_alloc_page(mm->pgdir, va,
+                                             PTE_U | PTE_R | PTE_W);
+        if (page == NULL)
+        {
+            ret = -E_NO_MEM;
+            goto failed;
+        }
+        memset(page2kva(page), 0, PGSIZE);
+    }
+
+    memset(tf, 0, sizeof(*tf));
+    tf->status = (read_csr(sstatus) | SSTATUS_SPIE) &
+                 ~(SSTATUS_SPP | SSTATUS_SIE);
+    tf->epc = elf->e_entry;
+    tf->gpr.sp = USTACKTOP;
+    *mm_store = mm;
+    return 0;
+
+failed:
+    discard_mm(mm);
+    return ret;
+}
+
 //lab5 function2 YOUR CODE
 int do_execve(const char *name, size_t len, unsigned char *binary, size_t size)
 {
-    return -E_UNIMP;
+    if (name == NULL || binary == NULL || size == 0)
+    {
+        return -E_INVAL;
+    }
+
+    char proc_name[PROC_NAME_LEN + 1];
+    memset(proc_name, 0, sizeof(proc_name));
+    size_t name_len = len == 0 ? strnlen(name, PROC_NAME_LEN) :
+                      (len < PROC_NAME_LEN ? len : PROC_NAME_LEN);
+    if (len != 0 && current->mm != NULL)
+    {
+        if (!copy_from_user(current->mm, proc_name, name, name_len, 0))
+        {
+            return -E_INVAL;
+        }
+    }
+    else
+    {
+        memcpy(proc_name, name, name_len);
+    }
+
+    unsigned char *image = kmalloc(size);
+    if (image == NULL)
+    {
+        return -E_NO_MEM;
+    }
+    if (len != 0 && current->mm != NULL)
+    {
+        if (!copy_from_user(current->mm, image, binary, size, 0))
+        {
+            kfree(image);
+            return -E_INVAL;
+        }
+    }
+    else
+    {
+        memcpy(image, binary, size);
+    }
+
+    struct mm_struct *newmm = NULL;
+    struct trapframe newtf;
+    int ret = load_icode(image, size, &newmm, &newtf);
+    kfree(image);
+    if (ret != 0)
+    {
+        return ret;
+    }
+
+    if (current->tf == NULL)
+    {
+        discard_mm(newmm);
+        return -E_INVAL;
+    }
+
+    set_mm_count(newmm, 1);
+    struct mm_struct *oldmm = current->mm;
+    current->mm = newmm;
+    current->pgdir = PADDR(newmm->pgdir);
+    *current->tf = newtf;
+    set_proc_name(current, proc_name);
+    lsatp(current->pgdir);
+    flush_tlb();
+
+    if (oldmm != NULL && mm_count_dec(oldmm) == 0)
+    {
+        discard_mm(oldmm);
+    }
+    return 0;
 }
 
 //lab5 function3 YOUR CODE
@@ -336,6 +632,7 @@ int do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
         return -E_NO_MEM;
     }
     proc->parent = current;
+    set_proc_name(proc, current->name);
 
     int ret = setup_kstack(proc);
     if (ret != 0)
@@ -388,6 +685,22 @@ int do_wait(int pid, int *code_store)
     return -E_UNIMP;
 }
 
+static int
+kernel_execve(const char *name, unsigned char *binary, size_t size)
+{
+    int ret = do_execve(name, 0, binary, size);
+    if (ret != 0)
+    {
+        return ret;
+    }
+
+    struct trapframe *tf = current->tf;
+    tf->gpr.a0 = 0;
+    tf->gpr.a1 = 0;
+    forkrets(tf);
+    panic("kernel_execve: trap return unexpectedly returned");
+}
+
 #define __KERNEL_EXECVE(name, binary, size) ({           \
     cprintf("kernel_execve: pid = %d, name = \"%s\".\n", \
             current->pid, name);                         \
@@ -409,18 +722,32 @@ int do_wait(int pid, int *code_store)
 #define KERNEL_EXECVE2(x, xstart, xsize) __KERNEL_EXECVE2(x, xstart, xsize)
 
 
-//lab5 function2 YOUR CODE
+static int
+user_main(void *arg)
+{
+#ifdef TEST
+    KERNEL_EXECVE2(TEST, TESTSTART, TESTSIZE);
+#else
+    KERNEL_EXECVE(hello);
+#endif
+    panic("failed to execute the user program");
+}
+
 static int init_main(void *arg)
 {
     cprintf("this initproc, pid = %d, name = \"%s\"\n", current->pid, get_proc_name(current));
     cprintf("To U: \"%s\".\n", (const char *)arg);
 
-    // Keep servicing interrupts until the Lab5 user-process path is installed.
+    int pid = kernel_thread(user_main, NULL, 0);
+    if (pid <= 0)
+    {
+        panic("cannot start user_main: %e", pid);
+    }
+
     for (;;)
     {
-        asm volatile("wfi");
+        schedule();
     }
-    __builtin_unreachable();
 }
 
 //lab4: initialize the bootstrap thread and start the first kernel thread.
