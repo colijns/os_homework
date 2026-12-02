@@ -110,7 +110,7 @@ void syscall(void)
     uintptr_t num = tf->gpr.a0;
     if (num >= sizeof(syscalls) / sizeof(syscalls[0]) || syscalls[num] == NULL)
     {
-        tf->gpr.a0 = -E_UNIMP;
+        tf->gpr.a0 = -E_INVAL;
         return;
     }
 

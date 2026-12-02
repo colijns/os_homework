@@ -100,6 +100,10 @@ static void interrupt_handler(struct trapframe *tf)
     if (cause == IRQ_S_TIMER)
     {
         clock_set_next_event();
+        if (current != NULL && !trap_in_kernel(tf))
+        {
+            current->need_resched = 1;
+        }
         if (++ticks % TICK_NUM == 0)
         {
             print_ticks();
@@ -111,7 +115,7 @@ static void interrupt_handler(struct trapframe *tf)
 }
 
 //lab5 function1 2411795 update exception_handler
-static void exception_handler(struct trapframe *tf)
+void exception_handler(struct trapframe *tf)
 {
     if (tf->cause == CAUSE_USER_ECALL && current != NULL)
     {

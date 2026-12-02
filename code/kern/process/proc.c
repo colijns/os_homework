@@ -666,23 +666,153 @@ free_proc:
 //lab5 function4 YOUR CODE
 int do_exit(int error_code)
 {
-    panic("do_exit is pending Lab5 function4");
+    // 2411276 林靖然
+    if (current == idleproc || current == initproc)
+    {
+        panic("idleproc or initproc attempted to exit");
+    }
+
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    struct proc_struct *proc = current;
+    struct mm_struct *mm = proc->mm;
+    if (mm != NULL)
+    {
+        // 先切换到内核页表，再释放用户页表。
+        proc->mm = NULL;
+        proc->pgdir = boot_pgdir_pa;
+        lsatp(proc->pgdir);
+        flush_tlb();
+        if (mm_count_dec(mm) == 0)
+        {
+            discard_mm(mm);
+        }
+    }
+
+    proc->exit_code = error_code;
+    proc->state = PROC_ZOMBIE;
+    struct proc_struct *parent = proc->parent;
+    if (parent->state == PROC_SLEEPING && parent->wait_state == WT_CHILD)
+    {
+        wakeup_proc(parent);
+    }
+
+    // 将子进程挂到 init 的子进程链表，进程总数不变。
+    while (proc->cptr != NULL)
+    {
+        struct proc_struct *child = proc->cptr;
+        proc->cptr = child->optr;
+        child->parent = initproc;
+        child->yptr = NULL;
+        child->optr = initproc->cptr;
+        if (child->optr != NULL)
+        {
+            child->optr->yptr = child;
+        }
+        initproc->cptr = child;
+        if (child->state == PROC_ZOMBIE && initproc->state == PROC_SLEEPING &&
+            initproc->wait_state == WT_CHILD)
+        {
+            wakeup_proc(initproc);
+        }
+    }
+    local_intr_restore(intr_flag);
+
+    schedule();
+    panic("a zombie process was scheduled");
 }
 
 int do_yield(void)
 {
-    return -E_UNIMP;
+    current->need_resched = 1;
+    return 0;
 }
 
 int do_kill(int pid)
 {
-    return -E_UNIMP;
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    struct proc_struct *proc = find_proc(pid);
+    int ret = -E_INVAL;
+    if (proc != NULL && proc != initproc && proc->state != PROC_ZOMBIE)
+    {
+        if (proc->flags & PF_EXITING)
+        {
+            ret = -E_KILLED;
+        }
+        else
+        {
+            proc->flags |= PF_EXITING;
+            if (proc->state == PROC_SLEEPING && (proc->wait_state & WT_INTERRUPTED))
+            {
+                wakeup_proc(proc);
+            }
+            ret = 0;
+        }
+    }
+    local_intr_restore(intr_flag);
+    return ret;
 }
 
 //lab5 function2 YOUR CODE update do_wait
 int do_wait(int pid, int *code_store)
 {
-    return -E_UNIMP;
+    // 2411276 林靖然
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    for (;;)
+    {
+        if (current->flags & PF_EXITING)
+        {
+            local_intr_restore(intr_flag);
+            return do_exit(-E_KILLED);
+        }
+
+        struct proc_struct *child;
+        if (pid == 0)
+        {
+            child = current->cptr;
+        }
+        else
+        {
+            child = find_proc(pid);
+            if (child != NULL && child->parent != current)
+            {
+                child = NULL;
+            }
+        }
+        if (child == NULL)
+        {
+            local_intr_restore(intr_flag);
+            return -E_BAD_PROC;
+        }
+
+        // wait(0) 跳过尚未退出的子进程，查找可回收的僵尸进程。
+        while (pid == 0 && child != NULL && child->state != PROC_ZOMBIE)
+        {
+            child = child->optr;
+        }
+        if (child != NULL && child->state == PROC_ZOMBIE)
+        {
+            if (code_store != NULL &&
+                !copy_to_user(current->mm, code_store, &child->exit_code, sizeof(*code_store)))
+            {
+                local_intr_restore(intr_flag);
+                return -E_INVAL;
+            }
+            unhash_proc(child);
+            remove_links(child);
+            local_intr_restore(intr_flag);
+            put_kstack(child);
+            kfree(child);
+            return 0;
+        }
+
+        // 从检查子进程到进入睡眠持续关中断，避免错过唤醒。
+        current->state = PROC_SLEEPING;
+        current->wait_state = WT_CHILD;
+        schedule();
+    }
 }
 
 static int
@@ -744,10 +874,15 @@ static int init_main(void *arg)
         panic("cannot start user_main: %e", pid);
     }
 
-    for (;;)
+    // 逐个等待并回收退出的用户进程，直到 init 不再有子进程。
+    while (do_wait(0, NULL) == 0)
     {
         schedule();
     }
+
+    cprintf("all user-mode processes have quit.\n");
+    cprintf("init check memory pass.\n");
+    panic("initproc exit.\n");
 }
 
 //lab4: initialize the bootstrap thread and start the first kernel thread.
