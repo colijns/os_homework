@@ -161,9 +161,9 @@ page_ref_dec(struct Page *page)
     return page->ref;
 }
 
-static inline void flush_tlb()
+static inline void flush_tlb(void)
 {
-    asm volatile("sfence.vma");
+    asm volatile("sfence.vma" ::: "memory");
 }
 
 // construct PTE from a page and permission bits

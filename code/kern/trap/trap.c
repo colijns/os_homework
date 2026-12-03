@@ -124,6 +124,12 @@ void exception_handler(struct trapframe *tf)
         syscall();
         return;
     }
+    if (tf->cause == CAUSE_STORE_PAGE_FAULT && current != NULL &&
+        !trap_in_kernel(tf) && do_cow_fault(current->mm, tf->tval) == 0)
+    {
+        // Retry the store at the saved epc with the now-writable mapping.
+        return;
+    }
 
     print_trapframe(tf);
     if (!trap_in_kernel(tf) && current != NULL)

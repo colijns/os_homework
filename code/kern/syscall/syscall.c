@@ -7,28 +7,6 @@
 #include <vmm.h>
 #include <error.h>
 
-//lab5 function1 2411795
-static bool syscall_buffer_valid(uintptr_t addr, size_t len, bool write)
-{
-    struct mm_struct *mm = current->mm;
-    if (mm == NULL || !user_mem_check(mm, addr, len, write))
-    {
-        return 0;
-    }
-
-    // A VMA can contain pages that have not been mapped, including stack gaps.
-    pte_t perm = PTE_V | PTE_U | (write ? PTE_W : PTE_R);
-    for (uintptr_t va = ROUNDDOWN(addr, PGSIZE); va < addr + len; va += PGSIZE)
-    {
-        pte_t *ptep = get_pte(mm->pgdir, va, 0);
-        if (ptep == NULL || (*ptep & perm) != perm)
-        {
-            return 0;
-        }
-    }
-    return 1;
-}
-
 static int sys_exit(uint64_t arg[])
 {
     return do_exit((int)arg[0]);
@@ -43,7 +21,7 @@ static int sys_fork(uint64_t arg[])
 static int sys_wait(uint64_t arg[])
 {
     int *code_store = (int *)arg[1];
-    if (code_store != NULL && !syscall_buffer_valid(arg[1], sizeof(*code_store), 1))
+    if (code_store != NULL && !user_buffer_check(current->mm, arg[1], sizeof(*code_store), 1))
     {
         return -E_INVAL;
     }
@@ -56,8 +34,8 @@ static int sys_exec(uint64_t arg[])
     size_t len = arg[1];
     unsigned char *binary = (unsigned char *)arg[2];
     size_t size = arg[3];
-    if (!syscall_buffer_valid(arg[0], len, 0) ||
-        !syscall_buffer_valid(arg[2], size, 0))
+    if (!user_buffer_check(current->mm, arg[0], len, 0) ||
+        !user_buffer_check(current->mm, arg[2], size, 0))
     {
         return -E_INVAL;
     }

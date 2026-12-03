@@ -202,6 +202,31 @@ out:
     return ret;
 }
 
+// Both page tables contain the same leaf pages once the child is prepared.
+static void write_protect_shared_range(pde_t *to, pde_t *from,
+                                       uintptr_t start, uintptr_t end)
+{
+    const pte_t writable = PTE_V | PTE_U | PTE_W;
+    for (uintptr_t va = start; va < end;)
+    {
+        pte_t *parent = get_pte(from, va, 0);
+        if (parent == NULL)
+        {
+            va = ROUNDDOWN(va, PTSIZE) + PTSIZE;
+            continue;
+        }
+        if ((*parent & writable) == writable)
+        {
+            pte_t *child = get_pte(to, va, 0);
+            assert(child != NULL && (*child & writable) == writable);
+            assert(pte2page(*parent) == pte2page(*child));
+            *parent = (*parent & ~PTE_W) | PTE_COW;
+            *child = (*child & ~PTE_W) | PTE_COW;
+        }
+        va += PGSIZE;
+    }
+}
+
 //lab5 function3 2411795
 // The caller holds from->mm_lock and owns the destination during construction.
 int dup_mmap(struct mm_struct *to, struct mm_struct *from)
@@ -218,14 +243,22 @@ int dup_mmap(struct mm_struct *to, struct mm_struct *from)
             return -E_NO_MEM;
         }
 
-        // Register the range before copying pages so exit_mmap can unwind it.
+        // Register the range before sharing pages so exit_mmap can unwind it.
         insert_vma_struct(to, dst);
-        int ret = copy_range(to->pgdir, from->pgdir, src->vm_start, src->vm_end, 0);
+        int ret = copy_range(to->pgdir, from->pgdir, src->vm_start, src->vm_end, 1);
         if (ret != 0)
         {
             return ret;
         }
     }
+
+    // Commit write protection only after all allocations have succeeded.
+    for (list_entry_t *le = list_next(list); le != list; le = list_next(le))
+    {
+        struct vma_struct *vma = le2vma(le, list_link);
+        write_protect_shared_range(to->pgdir, from->pgdir, vma->vm_start, vma->vm_end);
+    }
+    flush_tlb();
     return 0;
 }
 
@@ -246,6 +279,91 @@ void exit_mmap(struct mm_struct *mm)
     }
 }
 
+// The caller holds the mm lock and has checked the corresponding VMA and PTE.
+static int cow_make_writable(pde_t *pgdir, uintptr_t va, pte_t pte)
+{
+    struct Page *old = pte2page(pte);
+    struct Page *page = old;
+    if (page_ref(old) > 1)
+    {
+        page = alloc_page();
+        if (page == NULL)
+        {
+            return -E_NO_MEM;
+        }
+        memcpy(page2kva(page), page2kva(old), PGSIZE);
+    }
+
+    uint32_t perm = (pte & (PTE_U | PTE_R | PTE_X)) | PTE_W;
+    int ret = page_insert(pgdir, page, va, perm);
+    if (ret != 0 && page != old)
+    {
+        free_page(page);
+    }
+    return ret;
+}
+
+int do_cow_fault(struct mm_struct *mm, uintptr_t addr)
+{
+    if (mm == NULL || mm->pgdir == NULL)
+    {
+        return -E_INVAL;
+    }
+
+    lock_mm(mm);
+    int ret = -E_INVAL;
+    if (user_mem_check(mm, addr, 1, 1))
+    {
+        const pte_t required = PTE_V | PTE_U | PTE_COW;
+        uintptr_t va = ROUNDDOWN(addr, PGSIZE);
+        pte_t *ptep = get_pte(mm->pgdir, va, 0);
+        if (ptep != NULL && (*ptep & required) == required)
+        {
+            ret = cow_make_writable(mm->pgdir, va, *ptep);
+        }
+    }
+    unlock_mm(mm);
+    return ret;
+}
+
+//lab5 function1 2411795
+bool user_buffer_check(struct mm_struct *mm, uintptr_t addr, size_t len, bool write)
+{
+    if (mm == NULL || mm->pgdir == NULL || !user_mem_check(mm, addr, len, write))
+    {
+        return 0;
+    }
+
+    const pte_t required = PTE_V | PTE_U;
+    pte_t access = write ? (PTE_W | PTE_COW) : PTE_R;
+    for (uintptr_t va = ROUNDDOWN(addr, PGSIZE); va < addr + len; va += PGSIZE)
+    {
+        pte_t *ptep = get_pte(mm->pgdir, va, 0);
+        if (ptep == NULL || (*ptep & required) != required || !(*ptep & access))
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static bool prepare_user_write(struct mm_struct *mm, uintptr_t addr, size_t len)
+{
+    if (!user_buffer_check(mm, addr, len, 1))
+    {
+        return 0;
+    }
+    for (uintptr_t va = ROUNDDOWN(addr, PGSIZE); va < addr + len; va += PGSIZE)
+    {
+        pte_t pte = *get_pte(mm->pgdir, va, 0);
+        if ((pte & PTE_COW) && cow_make_writable(mm->pgdir, va, pte) != 0)
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len, bool writable)
 {
     if (!user_mem_check(mm, (uintptr_t)src, len, writable))
@@ -258,12 +376,15 @@ bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len
 
 bool copy_to_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
 {
-    if (!user_mem_check(mm, (uintptr_t)dst, len, 1))
+    lock_mm(mm);
+    bool ready = mm == NULL ? user_mem_check(NULL, (uintptr_t)dst, len, 1)
+                            : prepare_user_write(mm, (uintptr_t)dst, len);
+    if (ready)
     {
-        return 0;
+        memcpy(dst, src, len);
     }
-    memcpy(dst, src, len);
-    return 1;
+    unlock_mm(mm);
+    return ready;
 }
 
 // vmm_init - initialize virtual memory management
@@ -271,6 +392,10 @@ bool copy_to_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
 void vmm_init(void)
 {
     check_vmm();
+#ifdef LAB5_COW_TEST
+    extern void check_cow(void);
+    check_cow();
+#endif
 }
 
 // check_vmm - check correctness of vmm

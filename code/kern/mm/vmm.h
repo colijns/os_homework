@@ -54,6 +54,7 @@ int mm_unmap(struct mm_struct *mm, uintptr_t addr, size_t len);
 // On error, call exit_mmap before freeing the destination page directory and mm.
 int dup_mmap(struct mm_struct *to, struct mm_struct *from);
 void exit_mmap(struct mm_struct *mm);
+int do_cow_fault(struct mm_struct *mm, uintptr_t addr);
 uintptr_t get_unmapped_area(struct mm_struct *mm, size_t len);
 int mm_brk(struct mm_struct *mm, uintptr_t addr, size_t len);
 
@@ -61,6 +62,7 @@ extern volatile unsigned int pgfault_num;
 extern struct mm_struct *check_mm_struct;
 
 bool user_mem_check(struct mm_struct *mm, uintptr_t start, size_t len, bool write);
+bool user_buffer_check(struct mm_struct *mm, uintptr_t addr, size_t len, bool write);
 bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len, bool writable);
 bool copy_to_user(struct mm_struct *mm, void *dst, const void *src, size_t len);
 
