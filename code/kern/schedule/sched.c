@@ -5,6 +5,14 @@
 #include <stdio.h>
 #include <assert.h>
 #include <default_sched.h>
+#ifdef SCHED_BENCH_TRACE
+#include <clock.h>
+#endif
+
+#ifndef SCHED_POLICY
+#define SCHED_POLICY default_sched_class
+#endif
+extern struct sched_class SCHED_POLICY;
 
 // the list of timer
 static list_entry_t timer_list;
@@ -52,7 +60,7 @@ void sched_init(void)
 {
     list_init(&timer_list);
 
-    sched_class = &default_sched_class;
+    sched_class = &SCHED_POLICY;
 
     rq = &__rq;
     rq->max_time_slice = MAX_TIME_SLICE;
@@ -74,6 +82,9 @@ void wakeup_proc(struct proc_struct *proc)
             if (proc != current)
             {
                 sched_class_enqueue(proc);
+#ifdef SCHED_BENCH_TRACE
+                cprintf("SCHED_TRACE ready %lu %d\n", ticks, proc->pid);
+#endif
             }
         }
         else
@@ -85,3 +96,44 @@ void wakeup_proc(struct proc_struct *proc)
 }
 
 //lab4 请补充你在lab4中的代码
+void schedule(void)
+{
+    bool intr_flag;
+    local_intr_save(intr_flag);
+
+    current->need_resched = 0;
+    if (current->state == PROC_RUNNABLE)
+    {
+        sched_class_enqueue(current);
+    }
+
+    struct proc_struct *next = sched_class_pick_next();
+    if (next != NULL)
+    {
+        sched_class_dequeue(next);
+    }
+    else
+    {
+        next = idleproc;
+    }
+
+    next->runs++;
+    if (next != current)
+    {
+#ifdef SCHED_BENCH_TRACE
+        const char *state = "blocked";
+        if (current->state == PROC_RUNNABLE)
+        {
+            state = "ready";
+        }
+        else if (current->state == PROC_ZOMBIE)
+        {
+            state = "exit";
+        }
+        cprintf("SCHED_TRACE switch %lu %d %d %s\n", ticks, current->pid, next->pid, state);
+#endif
+        proc_run(next);
+    }
+
+    local_intr_restore(intr_flag);
+}

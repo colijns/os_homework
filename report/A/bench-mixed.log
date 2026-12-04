@@ -1,0 +1,88 @@
+
+OpenSBI v0.4 (Jul  2 2019 11:53:53)
+   ____                    _____ ____ _____
+  / __ \                  / ____|  _ \_   _|
+ | |  | |_ __   ___ _ __ | (___ | |_) || |
+ | |  | | '_ \ / _ \ '_ \ \___ \|  _ < | |
+ | |__| | |_) |  __/ | | |____) | |_) || |_
+  \____/| .__/ \___|_| |_|_____/|____/_____|
+        | |
+        |_|
+
+Platform Name          : QEMU Virt Machine
+Platform HART Features : RV64ACDFIMSU
+Platform Max HARTs     : 8
+Current Hart           : 0
+Firmware Base          : 0x80000000
+Firmware Size          : 112 KB
+Runtime SBI Version    : 0.1
+
+PMP0: 0x0000000080000000-0x000000008001ffff (A)
+PMP1: 0x0000000000000000-0xffffffffffffffff (A,R,W,X)
+(THU.CST) os is loading ...
+
+Special kernel symbols:
+  entry  0xc020004a (virtual)
+  etext  0xc0205b2c (virtual)
+  edata  0xc02d8a28 (virtual)
+  end    0xc02dcf20 (virtual)
+Kernel executable memory footprint: 884KB
+DTB Init
+HartID: 0
+DTB Address: 0x82200000
+Physical Memory from DTB:
+  Base: 0x0000000080000000
+  Size: 0x0000000008000000 (128 MB)
+  End:  0x0000000087ffffff
+DTB init completed
+memory management: default_pmm_manager
+check_alloc_page() succeeded!
+check_pgdir() succeeded!
+check_boot_pgdir() succeeded!
+use SLOB allocator
+kmalloc_init() succeeded!
+check_vma_struct() succeeded!
+check_vmm() succeeded.
+sched class: RR_scheduler
+LAB6_A_PCB_PASS
+SCHED_TRACE ready 0 1
+++ setup timer interrupts
+SCHED_TRACE switch 0 0 1 ready
+this initproc, pid = 1, name = "init"
+To U: "Hello world!!".
+SCHED_TRACE ready 0 2
+SCHED_TRACE switch 0 1 2 blocked
+kernel_execve: pid = 2, name = "sched_bench".
+set priority to 8
+SCHED_TRACE ready 0 3
+SCHED_TRACE ready 1 4
+SCHED_TRACE ready 1 5
+SCHED_TRACE ready 1 6
+SCHED_TRACE switch 2 2 3 blocked
+set priority to 1
+SCHED_TRACE switch 7 3 4 ready
+set priority to 1
+SCHED_TRACE ready 9 2
+SCHED_TRACE switch 9 4 5 exit
+set priority to 1
+SCHED_TRACE switch 14 5 6 ready
+set priority to 1
+SCHED_TRACE switch 19 6 3 ready
+SCHED_TRACE switch 24 3 2 ready
+SCHED_TRACE switch 24 2 5 blocked
+SCHED_TRACE ready 24 2
+SCHED_TRACE switch 24 5 6 exit
+SCHED_TRACE switch 29 6 3 ready
+SCHED_TRACE switch 34 3 2 ready
+SCHED_TRACE switch 34 2 6 blocked
+SCHED_TRACE ready 37 2
+SCHED_TRACE switch 37 6 3 exit
+SCHED_TRACE switch 42 3 2 ready
+SCHED_TRACE switch 42 2 3 blocked
+SCHED_TRACE ready 53 2
+SCHED_TRACE switch 53 3 2 exit
+SCHED_BENCH job 3 60000000 1
+SCHED_BENCH job 4 5000000 1
+SCHED_BENCH job 5 10000000 1
+SCHED_BENCH job 6 25000000 1
+SCHED_BENCH done mixed 4

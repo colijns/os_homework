@@ -1,0 +1,95 @@
++ cc kern/init/entry.S
++ cc kern/init/init.c
++ cc kern/libs/readline.c
++ cc kern/libs/stdio.c
++ cc kern/debug/kdebug.c
++ cc kern/debug/kmonitor.c
++ cc kern/debug/panic.c
++ cc kern/driver/clock.c
++ cc kern/driver/console.c
++ cc kern/driver/dtb.c
++ cc kern/driver/intr.c
++ cc kern/driver/picirq.c
++ cc kern/trap/trap.c
++ cc kern/trap/trapentry.S
++ cc kern/mm/default_pmm.c
++ cc kern/mm/kmalloc.c
+kern/mm/kmalloc.c: In function '__slob_free_pages':
+kern/mm/kmalloc.c:92:22: warning: passing argument 1 of 'kva2page' makes pointer from integer without a cast [-Wint-conversion]
+   92 |  free_pages(kva2page(kva), 1 << order);
+      |                      ^~~
+      |                      |
+      |                      long unsigned int
+In file included from kern/mm/kmalloc.c:7:
+kern/mm/pmm.h:117:16: note: expected 'void *' but argument is of type 'long unsigned int'
+  117 | kva2page(void *kva)
+      |          ~~~~~~^~~
++ cc kern/mm/pmm.c
++ cc kern/mm/vmm.c
++ cc kern/process/entry.S
++ cc kern/process/proc.c
++ cc kern/process/switch.S
++ cc kern/schedule/default_sched.c
++ cc kern/schedule/default_sched_stride.c
++ cc kern/schedule/sched.c
++ cc kern/syscall/syscall.c
++ cc libs/hash.c
++ cc libs/printfmt.c
++ cc libs/rand.c
++ cc libs/string.c
++ cc user/badarg.c
++ cc user/libs/initcode.S
++ cc user/libs/panic.c
++ cc user/libs/stdio.c
++ cc user/libs/syscall.c
++ cc user/libs/ulib.c
++ cc user/libs/umain.c
++ cc user/badsegment.c
++ cc user/divzero.c
++ cc user/exit.c
++ cc user/faultread.c
++ cc user/faultreadkernel.c
++ cc user/forktest.c
++ cc user/forktree.c
++ cc user/hello.c
++ cc user/matrix.c
++ cc user/pgdir.c
++ cc user/priority.c
++ cc user/sched_bench.c
++ cc user/softint.c
++ cc user/spin.c
++ cc user/testbss.c
++ cc user/waitkill.c
++ cc user/yield.c
+user/testbss.c: In function 'main':
+user/testbss.c:29:13: warning: array subscript 1049600 is above array bounds of 'uint32_t[1048576]' {aka 'unsigned int[1048576]'} [-Warray-bounds]
+   29 |     bigarray[ARRAYSIZE + 1024] = 0;
+      |     ~~~~~~~~^~~~~~~~~~~~~~~~~~
+user/testbss.c:6:10: note: while referencing 'bigarray'
+    6 | uint32_t bigarray[ARRAYSIZE];
+      |          ^~~~~~~~
++ ld bin/kernel
+/home/collin/.local/share/ucore-lab5/grade-gcc/usr/bin/riscv64-unknown-elf-ld: obj/kern/init/init.o: in function `kern_init':
+/tmp/codex-lab6-a-only-4fdovbtf/lab6/kern/init/init.c:34: undefined reference to `proc_init'
+/home/collin/.local/share/ucore-lab5/grade-gcc/usr/bin/riscv64-unknown-elf-ld: /tmp/codex-lab6-a-only-4fdovbtf/lab6/kern/init/init.c:37: undefined reference to `cpu_idle'
+/home/collin/.local/share/ucore-lab5/grade-gcc/usr/bin/riscv64-unknown-elf-ld: obj/kern/trap/trap.o: in function `exception_handler':
+/tmp/codex-lab6-a-only-4fdovbtf/lab6/kern/trap/trap.c:136: undefined reference to `do_exit'
+/home/collin/.local/share/ucore-lab5/grade-gcc/usr/bin/riscv64-unknown-elf-ld: obj/kern/trap/trap.o: in function `trap_dispatch':
+/tmp/codex-lab6-a-only-4fdovbtf/lab6/kern/trap/trap.c:149: undefined reference to `do_exit'
+/home/collin/.local/share/ucore-lab5/grade-gcc/usr/bin/riscv64-unknown-elf-ld: obj/kern/schedule/sched.o: in function `sched_init':
+/tmp/codex-lab6-a-only-4fdovbtf/lab6/kern/schedule/sched.c:63: undefined reference to `default_sched_class'
+/home/collin/.local/share/ucore-lab5/grade-gcc/usr/bin/riscv64-unknown-elf-ld: obj/kern/schedule/sched.o: in function `schedule':
+/tmp/codex-lab6-a-only-4fdovbtf/lab6/kern/schedule/sched.c:135: undefined reference to `proc_run'
+/home/collin/.local/share/ucore-lab5/grade-gcc/usr/bin/riscv64-unknown-elf-ld: obj/kern/syscall/syscall.o: in function `sys_kill':
+/tmp/codex-lab6-a-only-4fdovbtf/lab6/kern/syscall/syscall.c:88: undefined reference to `do_kill'
+/home/collin/.local/share/ucore-lab5/grade-gcc/usr/bin/riscv64-unknown-elf-ld: obj/kern/syscall/syscall.o: in function `sys_yield':
+/tmp/codex-lab6-a-only-4fdovbtf/lab6/kern/syscall/syscall.c:71: undefined reference to `do_yield'
+/home/collin/.local/share/ucore-lab5/grade-gcc/usr/bin/riscv64-unknown-elf-ld: obj/kern/syscall/syscall.o: in function `sys_exec':
+/tmp/codex-lab6-a-only-4fdovbtf/lab6/kern/syscall/syscall.c:66: undefined reference to `do_execve'
+/home/collin/.local/share/ucore-lab5/grade-gcc/usr/bin/riscv64-unknown-elf-ld: obj/kern/syscall/syscall.o: in function `sys_wait':
+/tmp/codex-lab6-a-only-4fdovbtf/lab6/kern/syscall/syscall.c:52: undefined reference to `do_wait'
+/home/collin/.local/share/ucore-lab5/grade-gcc/usr/bin/riscv64-unknown-elf-ld: obj/kern/syscall/syscall.o: in function `sys_fork':
+/tmp/codex-lab6-a-only-4fdovbtf/lab6/kern/syscall/syscall.c:41: undefined reference to `do_fork'
+/home/collin/.local/share/ucore-lab5/grade-gcc/usr/bin/riscv64-unknown-elf-ld: obj/kern/syscall/syscall.o: in function `sys_exit':
+/tmp/codex-lab6-a-only-4fdovbtf/lab6/kern/syscall/syscall.c:35: undefined reference to `do_exit'
+make: *** [Makefile:172: bin/kernel] Error 1
