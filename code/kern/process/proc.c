@@ -99,7 +99,7 @@ static struct proc_struct *alloc_proc(void)
     }
     return proc;
 }
-//lab5 function2 YOUR CODE update alloc_proc
+//lab5 function2 2411294 update alloc_proc
 
 // set_proc_name - set the name of proc
 char *
@@ -242,7 +242,7 @@ find_proc(int pid)
     return NULL;
 }
 
-//lab5 function2 YOUR CODE update kernel_thread
+//lab5 function2 2411294 update kernel_thread
 // Lab4 kernel thread path, used while the first user process is integrated.
 int kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags)
 {
@@ -298,7 +298,7 @@ put_pgdir(struct mm_struct *mm)
     free_page(kva2page(mm->pgdir));
 }
 
-//lab5 function3 YOUR CODE update copy_mm
+//lab5 function3 2411294 update copy_mm
 static int copy_mm(uint32_t clone_flags, struct proc_struct *proc)
 {
     struct mm_struct *oldmm = current->mm;
@@ -546,7 +546,7 @@ failed:
     return ret;
 }
 
-//lab5 function2 YOUR CODE
+//lab5 function2 2411294
 int do_execve(const char *name, size_t len, unsigned char *binary, size_t size)
 {
     if (name == NULL || binary == NULL || size == 0)
@@ -619,7 +619,7 @@ int do_execve(const char *name, size_t len, unsigned char *binary, size_t size)
     return 0;
 }
 
-//lab5 function3 YOUR CODE
+//lab5 function3 2411294
 int do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
 {
     if (nr_process >= MAX_PROCESS)
@@ -663,10 +663,9 @@ free_proc:
     return ret;
 }
 
-//lab5 function4 YOUR CODE
+//lab5 function4 2411276
 int do_exit(int error_code)
 {
-    // 2411276 林靖然
     if (current == idleproc || current == initproc)
     {
         panic("idleproc or initproc attempted to exit");
@@ -754,10 +753,9 @@ int do_kill(int pid)
     return ret;
 }
 
-//lab5 function2 YOUR CODE update do_wait
+//lab5 function2 2411276 update do_wait
 int do_wait(int pid, int *code_store)
 {
-    // 2411276 林靖然
     bool intr_flag;
     local_intr_save(intr_flag);
     for (;;)
