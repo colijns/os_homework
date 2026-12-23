@@ -122,3 +122,98 @@ void test_lab6_stride_scheduler(void)
     lab6_pass("Stride Scheduler");
 }
 
+void test_lab6_fifo_scheduler(void)
+{
+    struct run_queue test_rq;
+    struct proc_struct first, second;
+    memset(&test_rq, 0, sizeof(test_rq));
+    memset(&first, 0, sizeof(first));
+    memset(&second, 0, sizeof(second));
+    list_init(&first.run_link);
+    list_init(&second.run_link);
+    fifo_sched_class.init(&test_rq);
+    first.pid = 201;
+    second.pid = 202;
+
+    fifo_sched_class.enqueue(&test_rq, &first);
+    fifo_sched_class.enqueue(&test_rq, &second);
+    assert(test_rq.proc_num == 2);
+    assert(fifo_sched_class.pick_next(&test_rq) == &first);
+
+    fifo_sched_class.dequeue(&test_rq, &first);
+    assert(fifo_sched_class.pick_next(&test_rq) == &second);
+    second.need_resched = 0;
+    fifo_sched_class.proc_tick(&test_rq, &second);
+    assert(second.need_resched == 0);
+    fifo_sched_class.dequeue(&test_rq, &second);
+    assert(test_rq.proc_num == 0);
+    assert(fifo_sched_class.pick_next(&test_rq) == NULL);
+    lab6_pass("FIFO Scheduler");
+}
+
+void test_lab6_sjf_scheduler(void)
+{
+    struct run_queue test_rq;
+    struct proc_struct long_job, short_job, tied_job;
+    memset(&test_rq, 0, sizeof(test_rq));
+    memset(&long_job, 0, sizeof(long_job));
+    memset(&short_job, 0, sizeof(short_job));
+    memset(&tied_job, 0, sizeof(tied_job));
+    list_init(&long_job.run_link);
+    list_init(&short_job.run_link);
+    list_init(&tied_job.run_link);
+    sjf_sched_class.init(&test_rq);
+
+    long_job.pid = 301;
+    long_job.sched_estimated_burst = 16;
+    short_job.pid = 302;
+    short_job.sched_estimated_burst = 4;
+    short_job.sched_burst_ticks = 8;
+    tied_job.pid = 303;
+    tied_job.sched_estimated_burst = 7;
+
+    sjf_sched_class.enqueue(&test_rq, &long_job);
+    sjf_sched_class.enqueue(&test_rq, &short_job);
+    sjf_sched_class.enqueue(&test_rq, &tied_job);
+    assert(short_job.sched_estimated_burst == 5);
+    assert(sjf_sched_class.pick_next(&test_rq) == &short_job);
+    sjf_sched_class.dequeue(&test_rq, &short_job);
+    assert(sjf_sched_class.pick_next(&test_rq) == &tied_job);
+    sjf_sched_class.dequeue(&test_rq, &tied_job);
+    assert(sjf_sched_class.pick_next(&test_rq) == &long_job);
+    sjf_sched_class.dequeue(&test_rq, &long_job);
+    long_job.time_slice = MAX_TIME_SLICE;
+    for (int i = 0; i < MAX_TIME_SLICE; i++)
+    {
+        sjf_sched_class.proc_tick(&test_rq, &long_job);
+    }
+    assert(long_job.sched_burst_ticks == MAX_TIME_SLICE);
+    assert(long_job.time_slice == 0);
+    assert(long_job.need_resched == 1);
+    assert(test_rq.proc_num == 0);
+    lab6_pass("SJF Scheduler");
+}
+
+void test_lab6_priority_scheduler(void)
+{
+    struct run_queue test_rq;
+    struct proc_struct low, high;
+    memset(&test_rq, 0, sizeof(test_rq));
+    memset(&low, 0, sizeof(low));
+    memset(&high, 0, sizeof(high));
+    list_init(&low.run_link);
+    list_init(&high.run_link);
+    priority_sched_class.init(&test_rq);
+    low.lab6_priority = 1;
+    high.lab6_priority = 5;
+
+    priority_sched_class.enqueue(&test_rq, &low);
+    priority_sched_class.enqueue(&test_rq, &high);
+    assert(priority_sched_class.pick_next(&test_rq) == &high);
+    priority_sched_class.dequeue(&test_rq, &high);
+    assert(priority_sched_class.pick_next(&test_rq) == &low);
+    priority_sched_class.dequeue(&test_rq, &low);
+    assert(test_rq.proc_num == 0);
+    lab6_pass("Priority Scheduler");
+}
+

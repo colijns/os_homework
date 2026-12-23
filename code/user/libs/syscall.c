@@ -70,3 +70,8 @@ void
 sys_lab6_set_priority(uint64_t priority) {
     syscall(SYS_lab6_set_priority, (uintptr_t)priority, 0, 0, 0, 0);
 }
+
+void
+sys_lab6_set_burst_hint(uint64_t ticks) {
+    syscall(SYS_lab6_set_burst_hint, (uintptr_t)ticks, 0, 0, 0, 0);
+}

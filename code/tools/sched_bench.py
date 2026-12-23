@@ -16,13 +16,14 @@ import time
 LOADS = {"equal": 0, "mixed": 1, "weighted": 2}
 TICK_MS = 10
 DONE = re.compile(rb"^SCHED_BENCH done (\w+) (\d+)\n", re.MULTILINE)
-JOB = re.compile(rb"^SCHED_BENCH job (\d+) (\d+) (\d+)$", re.MULTILINE)
+JOB = re.compile(rb"^SCHED_BENCH job (\d+) (\d+) (\d+) (\d+)$", re.MULTILINE)
 
 
 @dataclass
 class Job:
     work: int
     priority: int
+    burst_hint: int
     arrival: int | None = None
     ready_at: int | None = None
     first_run: int | None = None
@@ -71,7 +72,10 @@ def read_report(path):
     if end is None or scheduler is None:
         raise ValueError(f"{path}: missing scheduler name or benchmark completion marker")
 
-    jobs = {int(pid): Job(int(work), int(priority)) for pid, work, priority in JOB.findall(data)}
+    jobs = {
+        int(pid): Job(int(work), int(priority), int(burst))
+        for pid, work, priority, burst in JOB.findall(data)
+    }
     if len(jobs) != int(end[2]) or not jobs:
         raise ValueError(f"{path}: incomplete worker list")
 
@@ -101,14 +105,15 @@ def read_report(path):
         raise ValueError(f"{path}: trace is missing a worker's exit")
 
     print(f"{path} | {scheduler[1].decode()} | {end[1].decode()}")
-    print("pid,iterations,priority,wait_ms,response_ms,turnaround_ms,cpu_ms,dispatches")
+    print("pid,iterations,priority,burst_hint_ticks,wait_ms,response_ms,"
+          "turnaround_ms,cpu_ms,dispatches")
     responses, turnarounds = [], []
     for pid, job in jobs.items():
         response = (job.first_run - job.arrival) * TICK_MS
         turnaround = (job.finish - job.arrival) * TICK_MS
         responses.append(response)
         turnarounds.append(turnaround)
-        print(f"{pid},{job.work},{job.priority},{job.wait * TICK_MS},"
+        print(f"{pid},{job.work},{job.priority},{job.burst_hint},{job.wait * TICK_MS},"
               f"{response},{turnaround},{job.cpu * TICK_MS},{job.dispatches}")
     print(f"mean wait {mean(job.wait * TICK_MS for job in jobs.values()):.1f} ms | "
           f"mean response {mean(responses):.1f} ms | mean turnaround {mean(turnarounds):.1f} ms | "

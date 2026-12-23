@@ -33,6 +33,7 @@ int getpid(void);
 void print_pgdir(void);
 unsigned int gettime_msec(void);
 void lab6_setpriority(uint32_t priority);
+void lab6_set_burst_hint(uint32_t ticks);
 
 #endif /* !__USER_LIBS_ULIB_H__ */
 

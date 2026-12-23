@@ -202,7 +202,33 @@ out:
     return ret;
 }
 
-//lab5  请补充你在lab5中的代码
+int
+dup_mmap(struct mm_struct *to, struct mm_struct *from)
+{
+    assert(to != from && to->pgdir != NULL && from->pgdir != NULL);
+    assert(to->map_count == 0);
+
+    list_entry_t *list = &from->mmap_list;
+    for (list_entry_t *le = list_next(list); le != list; le = list_next(le))
+    {
+        struct vma_struct *src = le2vma(le, list_link);
+        struct vma_struct *dst = vma_create(src->vm_start, src->vm_end,
+                                            src->vm_flags);
+        if (dst == NULL)
+        {
+            return -E_NO_MEM;
+        }
+        insert_vma_struct(to, dst);
+
+        int ret = copy_range(to->pgdir, from->pgdir,
+                             src->vm_start, src->vm_end, 0);
+        if (ret != 0)
+        {
+            return ret;
+        }
+    }
+    return 0;
+}
 
 void exit_mmap(struct mm_struct *mm)
 {

@@ -162,7 +162,13 @@ write_text(makefile, make)
 
 sched = os.path.join(root, "kern", "schedule", "sched.c")
 insert_include(sched, "test_lab6.h", "default_sched.h")
-insert_at_function_end(sched, "sched_init", "test_lab6_rr_scheduler();\ntest_lab6_stride_scheduler();")
+insert_at_function_end(
+    sched,
+    "sched_init",
+    "test_lab6_rr_scheduler();\ntest_lab6_stride_scheduler();"
+    "\ntest_lab6_fifo_scheduler();\ntest_lab6_sjf_scheduler();"
+    "\ntest_lab6_priority_scheduler();",
+)
 
 print("lab6 injection complete")
 
