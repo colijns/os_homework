@@ -217,3 +217,120 @@ void test_lab6_priority_scheduler(void)
     lab6_pass("Priority Scheduler");
 }
 
+
+// Lab6 C 部分 2411276 林靖然
+// 使用独立的运行队列和模拟的进程控制块测试调度策略回调。
+void test_lab6_stride_edges(void)
+{
+    struct sched_class *policy = &stride_sched_class;
+    struct run_queue rq;
+    struct proc_struct before = {0}, after = {0};
+    policy->init(&rq);
+    assert(policy->pick_next(&rq) == NULL);
+
+    before.lab6_stride = 0xfffffffeU;
+    before.lab6_priority = 0;
+    before.time_slice = MAX_TIME_SLICE + 1;
+    after.lab6_stride = 2;
+    after.lab6_priority = 0xffffffffU;
+    after.time_slice = 1;
+    policy->enqueue(&rq, &after);
+    policy->enqueue(&rq, &before);
+    assert(before.time_slice == rq.max_time_slice && after.time_slice == 1);
+    assert(policy->pick_next(&rq) == &before);
+    assert(before.lab6_stride == 0x7ffffffdU);
+    policy->dequeue(&rq, &before);
+    policy->enqueue(&rq, &before);
+    assert(policy->pick_next(&rq) == &after);
+    assert(after.lab6_stride == 3);
+    policy->dequeue(&rq, &after);
+    policy->proc_tick(&rq, &after);
+    assert(after.need_resched && after.time_slice == 0);
+    policy->dequeue(&rq, &before);
+    assert(rq.proc_num == 0 && rq.lab6_run_pool == NULL);
+    assert(before.rq == NULL && after.rq == NULL);
+    policy->waking(&rq, &before, NULL);
+    assert(before.lab6_stride == 2);
+    lab6_pass("Stride wrap and priority bounds");
+}
+
+static void
+check_cfs_shares(uint32_t second_weight)
+{
+    struct sched_class *policy = &cfs_sched_class;
+    struct run_queue rq;
+    struct proc_struct first = {0}, second = {0};
+    list_init(&first.run_link);
+    list_init(&second.run_link);
+    first.lab6_priority = 1;
+    second.lab6_priority = second_weight;
+    policy->init(&rq);
+    policy->enqueue(&rq, &first);
+    policy->enqueue(&rq, &second);
+
+    struct proc_struct *running = NULL;
+    int first_ticks = 0;
+    for (int tick = 0; tick < 120; tick++)
+    {
+        if (running == NULL || running->need_resched)
+        {
+            if (running != NULL)
+            {
+                running->need_resched = 0;
+                policy->enqueue(&rq, running);
+            }
+            running = policy->pick_next(&rq);
+            assert(running != NULL);
+            policy->dequeue(&rq, running);
+        }
+        assert(rq.proc_num == 1);
+        if (running == &first)
+        {
+            first_ticks++;
+        }
+        policy->proc_tick(&rq, running);
+    }
+    assert(first_ticks == 120 / (1 + second_weight));
+    cprintf("CFS weights 1:%u, CPU ticks %d:%d\n", second_weight,
+            first_ticks, 120 - first_ticks);
+    policy->dequeue(&rq, policy->pick_next(&rq));
+    assert(rq.proc_num == 0 && policy->pick_next(&rq) == NULL);
+}
+
+void test_lab6_cfs_scheduler(void)
+{
+    check_cfs_shares(1);
+    check_cfs_shares(2);
+    struct sched_class *policy = &cfs_sched_class;
+    struct run_queue rq;
+    struct proc_struct sleeper = {0}, active = {0};
+    list_init(&sleeper.run_link);
+    list_init(&active.run_link);
+    policy->init(&rq);
+    policy->enqueue(&rq, &sleeper);
+    policy->enqueue(&rq, &active);
+    assert(policy->pick_next(&rq) == &sleeper);
+    policy->dequeue(&rq, &sleeper);
+    policy->proc_tick(&rq, &sleeper);
+    assert(sleeper.cfs_vruntime > 0);
+
+    // 模拟一个进程睡眠离队，另一个进程独占 CPU。
+    assert(policy->pick_next(&rq) == &active);
+    policy->dequeue(&rq, &active);
+    for (int tick = 0; tick < 20; tick++)
+    {
+        policy->proc_tick(&rq, &active);
+    }
+    assert(active.cfs_vruntime > sleeper.cfs_vruntime);
+    policy->waking(&rq, &sleeper, &active);
+    assert(sleeper.cfs_vruntime == active.cfs_vruntime);
+    policy->enqueue(&rq, &sleeper);
+    policy->proc_tick(&rq, &active);
+    assert(active.need_resched);
+    policy->enqueue(&rq, &active);
+    assert(policy->pick_next(&rq) == &sleeper);
+    policy->dequeue(&rq, &sleeper);
+    policy->dequeue(&rq, &active);
+    assert(rq.proc_num == 0 && list_empty(&rq.run_list));
+    lab6_pass("CFS shares and wakeup");
+}

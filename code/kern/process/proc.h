@@ -65,6 +65,7 @@ struct proc_struct
     skew_heap_entry_t lab6_run_pool;        // For lab6 only: the entry in the run pool
     uint32_t lab6_stride;                   // For lab6 only: the current stride of the process
     uint32_t lab6_priority;                 // For lab6 only: the priority of process, set by lab6_set_priority(uint32_t)
+    uint64_t cfs_vruntime;                  // 按权重折算的虚拟运行时间，由 alloc_proc 初始化为零
     uint32_t sched_estimated_burst;         // Estimated CPU burst in timer ticks for SJF
     uint32_t sched_burst_ticks;             // CPU ticks consumed in the current burst
     uint32_t sched_burst_hint;              // Optional inherited SJF burst estimate

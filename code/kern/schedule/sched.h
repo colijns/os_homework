@@ -18,6 +18,8 @@ struct sched_class
 {
     // the name of sched_class
     const char *name;
+    // 可选回调，仅在进程新建或唤醒后入队前调用，时间片轮转时跳过。
+    void (*waking)(struct run_queue *rq, struct proc_struct *proc, struct proc_struct *running);
     // Init the run queue
     void (*init)(struct run_queue *rq);
     // put the proc into runqueue, and this function must be called with rq_lock
@@ -44,6 +46,8 @@ struct run_queue
     int max_time_slice;
     // For lab6 only
     skew_heap_entry_t *lab6_run_pool;
+    uint32_t stride_base;
+    uint64_t cfs_min_vruntime;
 };
 
 void sched_init(void);

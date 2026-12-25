@@ -10,7 +10,7 @@
 #endif
 
 #ifndef SCHED_POLICY
-#define SCHED_POLICY default_sched_class
+#define SCHED_POLICY stride_sched_class
 #endif
 extern struct sched_class SCHED_POLICY;
 
@@ -81,6 +81,10 @@ void wakeup_proc(struct proc_struct *proc)
             proc->wait_state = 0;
             if (proc != current)
             {
+                if (sched_class->waking != NULL && proc != idleproc)
+                {
+                    sched_class->waking(rq, proc, current == idleproc ? NULL : current);
+                }
                 sched_class_enqueue(proc);
 #ifdef SCHED_BENCH_TRACE
                 cprintf("SCHED_TRACE ready %lu %d\n", ticks, proc->pid);

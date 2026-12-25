@@ -167,7 +167,8 @@ insert_at_function_end(
     "sched_init",
     "test_lab6_rr_scheduler();\ntest_lab6_stride_scheduler();"
     "\ntest_lab6_fifo_scheduler();\ntest_lab6_sjf_scheduler();"
-    "\ntest_lab6_priority_scheduler();",
+    "\ntest_lab6_priority_scheduler();"
+    "\ntest_lab6_stride_edges();\ntest_lab6_cfs_scheduler();",
 )
 
 print("lab6 injection complete")
