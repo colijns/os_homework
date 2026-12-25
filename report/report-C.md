@@ -201,10 +201,10 @@ stride_proc_tick(struct run_queue *rq, struct proc_struct *proc)
 记当前活跃进程集合中的最大步进值、最小步进值与最大步长分别为 $S_{\max}$ 、 $S_{\min}$ 与 $P_{\max}$ 。对调度步数作数学归纳：
 
 - **基础步**：初始时所有活跃进程从相同基准出发，满足 $S_{\max} - S_{\min} = 0 \le P_{\max}$ 。
-- **归纳步**：设第 $k$ 次调度前满足 $S_{\max} - S_{\min} \le P_{\max}$ 。调度器选中步进值最小的进程 $p$ （其步进值为 $S_{\min}$ ），将其更新为 $S_{\min} + d_p$ （其中 $d_p$ 为进程 $p$ 的步长），其余进程不变。记更新后的极值为 $S'_{\min}$ 与 $S'_{\max}$ ：
-  - 显然 $S'_{\min} \ge S_{\min}$ ；
-  - 若 $S'_{\max}$ 仍来自旧最大值，则 $S'_{\max} - S'_{\min} \le S_{\max} - S_{\min} \le P_{\max}$ ；
-  - 若 $S'_{\max}$ 来自刚更新的进程 $p$ ，则 $S'_{\max} - S'_{\min} \le (S_{\min} + d_p) - S_{\min} = d_p \le P_{\max}$ 。
+- **归纳步**：设第 $k$ 次调度前满足 $S_{\max} - S_{\min} \le P_{\max}$ 。调度器选中步进值最小的进程 $p$ （其步进值为 $S_{\min}$ ），将其更新为 $S_{\min} + d_p$ （其中 $d_p$ 为进程 $p$ 的步长），其余进程不变。记更新后的最小与最大步进值分别为 $T_{\min}$ 与 $T_{\max}$ ：
+  - 显然 $T_{\min} \ge S_{\min}$ ；
+  - 若 $T_{\max}$ 仍来自旧最大值，则 $T_{\max} - T_{\min} \le S_{\max} - S_{\min} \le P_{\max}$ ；
+  - 若 $T_{\max}$ 来自刚更新的进程 $p$ ，则 $T_{\max} - T_{\min} \le (S_{\min} + d_p) - S_{\min} = d_p \le P_{\max}$ 。
 - **新建与唤醒**：`stride_waking` 将新进程或唤醒进程的步进值设为当前 `rq->stride_base`（即上次选中的 $S_{\min}$ ），不会扩大极差，因此不变量持续成立。
 
 #### 2. 32 位无符号整数下 `BIG_STRIDE` 的取值
