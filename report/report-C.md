@@ -198,38 +198,38 @@ stride_proc_tick(struct run_queue *rq, struct proc_struct *proc)
 
 #### 1. 极差不变量：STRIDE_max - STRIDE_min ≤ PASS_max
 
-对调度步数作数学归纳：
+记当前活跃进程集合中的最大步进值、最小步进值与最大步长分别为 $S_{\max}$ 、 $S_{\min}$ 与 $P_{\max}$ 。对调度步数作数学归纳：
 
-- **基础步**：初始时所有活跃进程从相同基准出发，$\text{STRIDE}_{\max} - \text{STRIDE}_{\min} = 0 \le \text{PASS}_{\max}$。
-- **归纳步**：设第 $k$ 次调度前满足 $\text{STRIDE}_{\max} - \text{STRIDE}_{\min} \le \text{PASS}_{\max}$。调度器总是选中最小步进值的进程 $P$（其值为 $\text{STRIDE}_{\min}$），将其更新为 $\text{STRIDE}_{\min} + \text{pass}_P$，其余进程不变。记更新后的极值为 $\text{STRIDE}'_{\min}$ 与 $\text{STRIDE}'_{\max}$：
-  - 显然 $\text{STRIDE}'_{\min} \ge \text{STRIDE}_{\min}$；
-  - 若 $\text{STRIDE}'_{\max}$ 仍来自旧最大值，则 $\text{STRIDE}'_{\max} - \text{STRIDE}'_{\min} \le \text{STRIDE}_{\max} - \text{STRIDE}_{\min} \le \text{PASS}_{\max}$；
-  - 若 $\text{STRIDE}'_{\max}$ 为刚更新的 $P$，则 $\text{STRIDE}'_{\max} - \text{STRIDE}'_{\min} \le (\text{STRIDE}_{\min} + \text{pass}_P) - \text{STRIDE}_{\min} = \text{pass}_P \le \text{PASS}_{\max}$。
-- **新建与唤醒**：通过 `stride_waking` 将新进程或唤醒进程的步进值设为当前 `rq->stride_base`（即上次选中的 $\text{STRIDE}_{\min}$），不扩大极差，因此不变量持续成立。
+- **基础步**：初始时所有活跃进程从相同基准出发，满足 $S_{\max} - S_{\min} = 0 \le P_{\max}$ 。
+- **归纳步**：设第 $k$ 次调度前满足 $S_{\max} - S_{\min} \le P_{\max}$ 。调度器选中步进值最小的进程 $p$ （其步进值为 $S_{\min}$ ），将其更新为 $S_{\min} + d_p$ （其中 $d_p$ 为进程 $p$ 的步长），其余进程不变。记更新后的极值为 $S'_{\min}$ 与 $S'_{\max}$ ：
+  - 显然 $S'_{\min} \ge S_{\min}$ ；
+  - 若 $S'_{\max}$ 仍来自旧最大值，则 $S'_{\max} - S'_{\min} \le S_{\max} - S_{\min} \le P_{\max}$ ；
+  - 若 $S'_{\max}$ 来自刚更新的进程 $p$ ，则 $S'_{\max} - S'_{\min} \le (S_{\min} + d_p) - S_{\min} = d_p \le P_{\max}$ 。
+- **新建与唤醒**：`stride_waking` 将新进程或唤醒进程的步进值设为当前 `rq->stride_base`（即上次选中的 $S_{\min}$ ），不会扩大极差，因此不变量持续成立。
 
 #### 2. 32 位无符号整数下 `BIG_STRIDE` 的取值
 
-`lab6_stride` 为 `uint32_t`，有符号 `int32_t` 能精确表示的差值范围为 $[-2^{31}, 2^{31}-1]$。只要任意两进程真实步进值之差满足 $|s_a - s_b| \le 2^{31}-1$，即使发生模 $2^{32}$ 回绕，`(int32_t)((uint32_t)s_a - (uint32_t)s_b)` 的符号与真实差值完全一致。由 $\text{PASS}_{\max} = \lfloor \text{BIG\_STRIDE} / w_{\min} \rfloor$ 且 $w_{\min} = 1$，取：
+`lab6_stride` 为 `uint32_t`，有符号 `int32_t` 可精确表示的差值范围为 $[-2^{31}, 2^{31}-1]$ 。只要任意两个活跃进程的真实步进值之差满足 $|s_a - s_b| \le 2^{31}-1$ ，即使发生模 $2^{32}$ 回绕，`(int32_t)((uint32_t)s_a - (uint32_t)s_b)` 的符号与真实差值仍然一致。令 `BIG_STRIDE` 记为 $B$ ，最小合法优先级 $w_{\min} = 1$ ，由 $P_{\max} = \lfloor B / w_{\min} \rfloor$ 可知，取：
 
-$$\text{BIG\_STRIDE} = 2^{31} - 1 = \texttt{0x7FFFFFFFU}$$
+$$B = 2^{31} - 1 = \mathrm{0x7FFFFFFF}$$
 
-即可严格保证有符号比较正确。
+即可保证 $P_{\max} \le 2^{31}-1$ ，从而保证回绕后的有符号比较正确。
 
 #### 3. 时间片数目与优先级成正比的说明
 
-设一组长期持续就绪、优先级 $w_i \ge 1$ 固定且每轮用满相同时间片的进程，其步长为 $\text{pass}_i = \max(1, \lfloor B / w_i \rfloor)$（$B = \texttt{0x7FFFFFFFU}$）。经过足够多轮调度后，若进程 $i$ 获得 $n_i$ 个时间片，其累计步进值为 $s_i = s_0 + n_i \cdot \text{pass}_i$。由极差不变量，任意两进程 $i, j$ 满足：
+设一组长期持续就绪、优先级 $w_i \ge 1$ 固定且每轮用满相同时间片的进程，其步长为 $d_i = \max(1, \lfloor B / w_i \rfloor)$ 。经过足够多轮调度后，若进程 $i$ 获得 $n_i$ 个时间片，其累计步进值为 $s_i = s_0 + n_i \cdot d_i$ 。由极差不变量，任意两个进程 $i, j$ 均满足：
 
-$$|n_i \cdot \text{pass}_i - n_j \cdot \text{pass}_j| \le \text{PASS}_{\max} \le B$$
+$$|n_i \cdot d_i - n_j \cdot d_j| \le P_{\max} \le B$$
 
-两端同除以 $n_j \cdot \text{pass}_i$ 得：
+两端同除以 $n_j \cdot d_i$ 得：
 
-$$\left| \frac{n_i}{n_j} - \frac{\text{pass}_j}{\text{pass}_i} \right| \le \frac{B}{n_j \cdot \text{pass}_i}$$
+$$\left| \frac{n_i}{n_j} - \frac{d_j}{d_i} \right| \le \frac{B}{n_j \cdot d_i}$$
 
-当运行时间足够长（$n_j \to \infty$）时，右端误差项趋于 $0$；在 $w_i \ll B$ 使整数除法舍入可忽略时，有 $\text{pass}_i \approx B / w_i$，从而：
+当运行时间足够长（ $n_j \to \infty$ ）时，右端误差项趋于 $0$ ；在 $w_i \ll B$ 、整数除法舍入可忽略时，有 $d_i \approx B / w_i$ ，从而：
 
-$$\frac{n_i}{n_j} \approx \frac{\text{pass}_j}{\text{pass}_i} \approx \frac{w_i}{w_j}$$
+$$\frac{n_i}{n_j} \approx \frac{d_j}{d_i} \approx \frac{w_i}{w_j}$$
 
-故分配给各进程的时间片数量近似与其优先级成正比。短测量窗口、整数截断和进程阻塞会导致小幅偏差。
+故各进程分配到的时间片数量近似与其优先级成正比。短测量窗口、整数截断和进程阻塞会引入小幅偏差。
 
 ---
 
